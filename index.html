@@ -193,7 +193,7 @@ h1,h2{font-family:var(--display);font-weight:600;margin:0;text-wrap:balance}
       <div class="sec">
         <h2>Profil</h2>
         <label for="s-name">Namamu (untuk sapaan Wulan)</label>
-        <input id="s-name" autocomplete="given-name">
+        <input id="s-name" placeholder="Namamu" autocomplete="given-name">
         <label for="s-theme">Tampilan</label>
         <select id="s-theme"><option value="auto">Ikuti HP</option><option value="light">Terang</option><option value="dark">Gelap</option></select>
       </div>
@@ -201,15 +201,22 @@ h1,h2{font-family:var(--display);font-weight:600;margin:0;text-wrap:balance}
         <h2>Backup</h2>
         <p class="hint">Catatanmu tersimpan di penyimpanan aplikasi, bukan cache. Jangan hapus data situs Wulan. Simpan backup di tempat aman, misalnya file bernama <b>JANGAN-DIHAPUS_Catatan-Wulan</b>.</p>
         <p class="hint" id="s-last"></p>
-        <div class="btns"><button class="pri" id="b-copy">Salin backup</button></div>
+        <div class="btns"><button class="pri" id="b-copy">Salin backup</button><button class="ghost" id="b-dl">Unduh file</button></div>
         <label for="bk">Kotak backup</label>
         <textarea id="bk" spellcheck="false" placeholder="Backup muncul di sini. Untuk memulihkan, tempel isi backup lalu tekan Pulihkan."></textarea>
         <button class="ghost" id="b-rest">Pulihkan dari kotak</button>
       </div>
       <div class="sec">
         <h2>Google Drive</h2>
-        <p class="hint">Login Google dan backup harian otomatis ke Drive-mu sendiri akan ditambahkan di tahap berikutnya.</p>
-        <button class="ghost" disabled>Hubungkan Google (segera)</button>
+        <p class="hint" id="g-info"></p>
+        <div class="btns" id="g-off"><button class="pri" id="b-gcon">Hubungkan Google</button></div>
+        <div id="g-on" hidden style="display:flex;flex-direction:column;gap:10px">
+          <div class="btns"><button class="pri" id="b-gbk">Backup sekarang</button><button class="ghost" id="b-gres">Pulihkan dari Drive</button></div>
+          <div id="dv-box" hidden style="display:flex;flex-direction:column;gap:8px"><select id="dv-sel" aria-label="Pilih backup"></select><button class="ghost" id="b-gres2">Pulihkan versi ini</button></div>
+          <button class="ghost" id="b-gout">Keluar dari Google</button>
+        </div>
+        <p class="hint" id="g-last"></p>
+        <p class="hint" id="g-stat" role="status"></p>
       </div>
       <p class="hint" id="s-store"></p>
     </div>
@@ -236,7 +243,7 @@ var ic=function(n){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+I[n]+'<
 document.querySelectorAll('[data-ic]').forEach(function(e){e.insertAdjacentHTML('afterbegin',ic(e.dataset.ic))});
 
 var KEY='wulan-catatan-v1',storeOK=true;
-var S={name:'Yewul',theme:'auto',lastBackup:null,notes:[]};
+var S={name:'',theme:'auto',lastBackup:null,gOn:false,gEmail:'',driveLast:0,notes:[]};
 var uid=function(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
 function seed(){
   var t=Date.now();
@@ -282,7 +289,7 @@ function snippet(n){
 }
 function plain(n){return (n.title+' '+n.cat+' '+n.project+' '+n.blocks.map(function(b){return b.t==='check'?b.items.map(function(x){return x.d}).join(' '):b.v}).join(' ')).toLowerCase()}
 function homeRender(){
-  $('#greet').textContent='Hy '+S.name+', mau catat apa?';
+  $('#greet').textContent=S.name?'Hy '+S.name+', mau catat apa?':'Hy, mau catat apa?';
   var all=live();
   var cats=[];all.forEach(function(n){if(n.cat&&cats.indexOf(n.cat)<0)cats.push(n.cat)});
   var chips=['Semua'].concat(cats);if(all.some(function(n){return n.locked}))chips.push('Terkunci');
@@ -301,13 +308,29 @@ function homeRender(){
   $('#list').innerHTML=rows.length?rows.map(function(n){
     return '<button class="card" data-id="'+n.id+'"><h2>'+(n.locked?ic('lock'):'')+esc(n.title||'Tanpa judul')+'</h2><p>'+esc(snippet(n).slice(0,160))+'</p><div class="meta">'+(n.cat?'<span class="tag">'+esc(n.cat)+'</span>':'')+(n.project?'<span class="tag">'+esc(n.project)+'</span>':'')+'<span>'+fmt(n.updated)+'</span></div></button>'
   }).join(''):'<div class="empty">'+(all.length?'Tidak ada catatan yang cocok.':'Belum ada catatan. Ketuk “Catatan baru” untuk mulai.')+'</div>';
-  var days=S.lastBackup?Math.floor((Date.now()-S.lastBackup)/864e5):null;
-  $('#banner').innerHTML=(all.length&&(days===null||days>=7))?'<div class="banner"><span>'+(days===null?'Catatanmu belum pernah dibackup.':'Sudah '+days+' hari sejak backup terakhir.')+'</span><button data-go="set">Backup</button></div>':'';
+  bannerRender(all);
 }
 $('#q').addEventListener('input',function(e){fQ=e.target.value;homeRender()});
 $('#pf').addEventListener('change',function(e){fProj=e.target.value;homeRender()});
 $('#chips').addEventListener('click',function(e){var b=e.target.closest('.chip');if(!b)return;fCat=b.dataset.c;homeRender()});
-$('#banner').addEventListener('click',function(e){if(e.target.closest('[data-go]'))nav('pengaturan')});
+function bannerRender(all){
+  var h='';
+  if(!S.name){
+    h='<div class="banner" style="flex-direction:column;align-items:stretch"><span>Hy, aku Wulan. Siapa namamu?</span><div class="trow"><input id="nm" placeholder="Namamu" autocomplete="given-name" aria-label="Namamu"><button class="pri" data-go="savename">Simpan</button></div></div>';
+  }else if(S.gOn&&dueDrive()){
+    h='<div class="banner"><span>Backup ke Drive belum dijalankan.</span><button data-go="drivebackup">Backup</button></div>';
+  }else if(!S.gOn&&all.length){
+    var days=S.lastBackup?Math.floor((Date.now()-S.lastBackup)/864e5):null;
+    if(days===null||days>=7)h='<div class="banner"><span>'+(days===null?'Catatanmu belum pernah dibackup.':'Sudah '+days+' hari sejak backup terakhir.')+'</span><button data-go="set">Backup</button></div>';
+  }
+  $('#banner').innerHTML=h;
+}
+$('#banner').addEventListener('click',function(e){
+  var b=e.target.closest('[data-go]');if(!b)return;var g=b.dataset.go;
+  if(g==='set')nav('pengaturan');
+  else if(g==='savename'){var v=($('#nm').value||'').trim();if(v){S.name=v.slice(0,40);save();homeRender()}}
+  else if(g==='drivebackup')run(backupNow);
+});
 $('#list').addEventListener('click',function(e){var c=e.target.closest('.card');if(!c)return;var n=S.notes.find(function(x){return x.id===c.dataset.id});if(n){cur=n;isNew=false;nav('editor')}});
 $('#b-new').addEventListener('click',function(){var t=Date.now();cur={id:uid(),title:'',cat:fCat!=='Semua'&&fCat!=='Terkunci'?fCat:'Umum',project:fProj,locked:false,created:t,updated:t,deleted:null,blocks:[{t:'text',v:''}]};isNew=true;nav('editor')});
 $('#b-trash').addEventListener('click',function(){nav('sampah')});
@@ -465,12 +488,12 @@ $('#tlist').addEventListener('click',async function(e){
 });
 
 /* ---------- Pengaturan ---------- */
-function setRender(){
+function setRender(){gRender();
   $('#s-name').value=S.name;$('#s-theme').value=S.theme;
   $('#s-last').textContent=S.lastBackup?'Backup terakhir: '+new Date(S.lastBackup).toLocaleString('id-ID',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Belum pernah dibackup.';
   $('#s-store').textContent=storeOK?'':'Penyimpanan di tampilan ini tidak tersedia, jadi catatan hilang saat ditutup. Pasang aplikasi di layar utama agar tersimpan.';
 }
-$('#s-name').addEventListener('input',function(e){S.name=e.target.value.trim()||'Yewul';saveLater()});
+$('#s-name').addEventListener('input',function(e){S.name=e.target.value.trim().slice(0,40);saveLater()});
 $('#s-theme').addEventListener('change',function(e){S.theme=e.target.value;applyTheme();saveLater()});
 function dump(){return JSON.stringify({app:'catatan-wulan',v:1,exported:new Date().toISOString(),name:S.name,notes:S.notes},null,1)}
 function stamp(){S.lastBackup=Date.now();save();setRender()}
@@ -480,17 +503,152 @@ $('#b-copy').addEventListener('click',function(){
   var fail=function(){bk.focus();bk.select();toast('Salin manual: isi kotak sudah terpilih.')};
   try{navigator.clipboard.writeText(j).then(ok,fail)}catch(e){fail()}
 });
+
+/* ---------- Google Drive ---------- */
+var CID='1032673528847-g6lpf184okdq91ifct4qnajr7jmptjnb.apps.googleusercontent.com';
+var SCOPE='https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
+var PFX='JANGAN-DIHAPUS_Catatan-Wulan_',tok=null,tokExp=0,tc=null,pend=null,busy=false;
+function ymd(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+function gStat(m){var e=$('#g-stat');if(e)e.textContent=m||''}
+function errMsg(e){
+  var m=String(e&&e.message||e||'');
+  if(!navigator.onLine||/Failed to fetch|NetworkError|offline/i.test(m))return 'Tidak ada internet. Coba lagi saat online.';
+  if(/popup/.test(m))return 'Jendela Google ditutup atau diblokir. Coba lagi.';
+  if(/access_denied/.test(m))return 'Izin ditolak. Coba lagi dan setujui akses Drive.';
+  if(/http403/.test(m))return 'Google menolak akses. Pastikan Drive API aktif dan emailmu terdaftar sebagai penguji.';
+  if(/http401/.test(m))return 'Sesi Google habis. Coba lagi.';
+  return 'Gagal: '+m;
+}
+function gis(){return new Promise(function(res,rej){
+  var ok=function(){return window.google&&google.accounts&&google.accounts.oauth2};
+  if(ok())return res();
+  if(!document.getElementById('gis')){var s=document.createElement('script');s.id='gis';s.src='https://accounts.google.com/gsi/client';s.async=true;document.head.appendChild(s)}
+  var n=0,t=setInterval(function(){if(ok()){clearInterval(t);res()}else if(++n>100){clearInterval(t);rej(new Error('offline'))}},100);
+})}
+function getToken(){
+  if(tok&&Date.now()<tokExp-60000)return Promise.resolve(tok);
+  return gis().then(function(){return new Promise(function(res,rej){
+    if(!tc)tc=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,
+      callback:function(r){var p=pend;pend=null;if(!p)return;if(r.error){p.rej(new Error(r.error));return}tok=r.access_token;tokExp=Date.now()+(+r.expires_in||3600)*1000;p.res(tok)},
+      error_callback:function(e){var p=pend;pend=null;if(p)p.rej(new Error('popup '+(e&&e.type||'')))}});
+    pend={res:res,rej:rej};
+    var o={prompt:''};if(S.gEmail)o.login_hint=S.gEmail;
+    tc.requestAccessToken(o);
+  })});
+}
+function gapi(url,opt){
+  return getToken().then(function(t){opt=opt||{};opt.headers=Object.assign({Authorization:'Bearer '+t},opt.headers||{});return fetch(url,opt)})
+  .then(function(r){if(!r.ok){if(r.status===401)tok=null;throw new Error('http'+r.status)}return r});
+}
+function listBackups(){
+  return gapi('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&pageSize=100&fields=files(id,name,modifiedTime)').then(function(r){return r.json()}).then(function(j){
+    return (j.files||[]).filter(function(f){return f.name.indexOf(PFX)===0}).sort(function(a,b){return a.name<b.name?1:-1});
+  });
+}
+function fetchBackup(id){return gapi('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media').then(function(r){return r.json()})}
+function cleanNote(n){
+  if(!n||typeof n.id!=='string'||!Array.isArray(n.blocks))return null;
+  var bl=[];
+  n.blocks.forEach(function(b){
+    if(!b)return;
+    if(b.t==='check')bl.push({t:'check',items:(Array.isArray(b.items)?b.items:[]).map(function(x){return {x:!!(x&&x.x),d:String(x&&x.d||'')}})});
+    else if(b.t==='text'||b.t==='math'||b.t==='code')bl.push({t:b.t,v:String(b.v||'')});
+  });
+  return {id:n.id.slice(0,40),title:String(n.title||''),cat:String(n.cat||''),project:String(n.project||''),locked:!!n.locked,created:+n.created||Date.now(),updated:+n.updated||Date.now(),deleted:n.deleted?+n.deleted:null,blocks:bl};
+}
+function mergeBackup(d){
+  if(!d||!Array.isArray(d.notes))throw new Error('Isi bukan backup Catatan Wulan');
+  var add=0;
+  d.notes.forEach(function(x){
+    var n=cleanNote(x);if(!n)return;
+    var i=S.notes.findIndex(function(y){return y.id===n.id});
+    if(i<0){S.notes.push(n);add++}else if(n.updated>S.notes[i].updated){S.notes[i]=n;add++}
+  });
+  save();return add;
+}
+function hasChanges(){return S.notes.some(function(n){return Math.max(n.updated||0,n.deleted||0)>(S.driveLast||0)})}
+function dueDrive(){return S.gOn&&(!S.driveLast||(Date.now()-S.driveLast>=864e5&&hasChanges()))}
+async function backupNow(){
+  gStat('Mencadangkan ke Drive…');
+  var name=PFX+ymd()+'.json',body=dump();
+  var r=await gapi('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id)&q='+encodeURIComponent("name='"+name+"'"));
+  var f=(await r.json()).files||[];
+  if(f.length){
+    await gapi('https://www.googleapis.com/upload/drive/v3/files/'+f[0].id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body:body});
+  }else{
+    var bd='wulanbatas',meta=JSON.stringify({name:name,parents:['appDataFolder']});
+    var mp='--'+bd+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta+'\r\n--'+bd+'\r\nContent-Type: application/json\r\n\r\n'+body+'\r\n--'+bd+'--';
+    await gapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bd},body:mp});
+  }
+  try{var all=await listBackups();for(var i=7;i<all.length;i++){await gapi('https://www.googleapis.com/drive/v3/files/'+all[i].id,{method:'DELETE'})}}catch(e){}
+  S.driveLast=Date.now();S.lastBackup=S.driveLast;save();
+  gStat('Backup Drive selesai.');
+}
+async function connect(){
+  gStat('Membuka Google…');
+  var t=await getToken();
+  var r=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+t}});
+  var u=await r.json();
+  S.gOn=true;S.gEmail=u.email||'';save();
+  var gn=u.given_name||'';
+  if(gn&&gn!==S.name){
+    var a=await ask('Pakai nama “'+gn+'” dari akun Google untuk sapaan Wulan?',[['Tetap '+(S.name?'“'+S.name+'”':'tanpa nama'),'x'],['Pakai nama itu','ok']]);
+    if(a==='ok'){S.name=gn;save()}
+  }
+  var list=await listBackups();
+  if(list.length){
+    var b=await ask('Ditemukan '+list.length+' backup di Drive-mu (terbaru: '+fmt(list[0].modifiedTime)+'). Gabungkan ke HP ini?',[['Nanti','x'],['Gabungkan','ok']]);
+    if(b==='ok'){var n=mergeBackup(await fetchBackup(list[0].id));toast(n+' catatan digabungkan')}
+  }
+  await backupNow();
+  gStat('Terhubung dan sudah dibackup.');
+}
+function run(fn){
+  if(busy)return;busy=true;
+  return fn().catch(function(e){gStat(errMsg(e))}).then(function(){busy=false;if(shown==='setv')setRender();if(shown==='home')homeRender()});
+}
+function gRender(){
+  var on=S.gOn;
+  $('#g-off').hidden=on;$('#g-on').hidden=!on;
+  $('#g-info').textContent=on?'Terhubung sebagai '+S.gEmail+'. Backup otomatis ke folder tersembunyi di Google Drive-mu, 7 backup terakhir disimpan.':'Hubungkan akun Google agar catatan dibackup otomatis ke Drive-mu sendiri dan mudah dipindah ke HP lain. Aplikasi hanya bisa mengakses folder miliknya sendiri, bukan file Drive lain.';
+  $('#g-last').textContent=(on&&S.driveLast)?'Backup Drive terakhir: '+new Date(S.driveLast).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+}
+function armAuto(){
+  if(!dueDrive()||armAuto.on)return;armAuto.on=true;
+  var h=function(){document.removeEventListener('pointerup',h,true);armAuto.on=false;if(dueDrive()&&!busy&&navigator.onLine)run(backupNow)};
+  document.addEventListener('pointerup',h,true);
+}
+$('#b-gcon').addEventListener('click',function(){run(connect)});
+$('#b-gbk').addEventListener('click',function(){run(backupNow)});
+$('#b-gres').addEventListener('click',function(){run(async function(){
+  gStat('Mengambil daftar backup…');
+  var l=await listBackups();
+  if(!l.length){gStat('Belum ada backup di Drive.');return}
+  $('#dv-sel').innerHTML=l.map(function(x){return '<option value="'+esc(x.id)+'">'+esc(x.name.replace(PFX,'').replace('.json',''))+'</option>'}).join('');
+  $('#dv-box').hidden=false;gStat(l.length+' backup ditemukan. Pilih satu.');
+})});
+$('#b-gres2').addEventListener('click',function(){run(async function(){
+  var d=await fetchBackup($('#dv-sel').value);
+  var r=await ask('Gabungkan backup ini ke HP? Catatan yang sudah ada tidak dihapus.',[['Batal','x'],['Gabungkan','ok']]);
+  if(r!=='ok')return;
+  var n=mergeBackup(d);gStat(n+' catatan digabungkan.');
+})});
+$('#b-gout').addEventListener('click',async function(){
+  var a=await ask('Keluar dari Google? Catatan di HP tetap ada, hanya backup otomatis ke Drive yang berhenti.',[['Batal','x'],['Keluar','ok']]);
+  if(a!=='ok')return;
+  try{if(tok&&window.google)google.accounts.oauth2.revoke(tok,function(){})}catch(e){}
+  tok=null;S.gOn=false;S.gEmail='';save();setRender();gStat('Sudah keluar dari Google.');
+});
+$('#b-dl').addEventListener('click',function(){
+  try{var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download=PFX+ymd()+'.json';document.body.appendChild(a);a.click();a.remove();stamp();toast('Backup diunduh ke folder Download.')}
+  catch(e){toast('Unduh gagal. Pakai “Salin backup”.')}
+});
 $('#b-rest').addEventListener('click',async function(){
   var d;try{d=JSON.parse($('#bk').value)}catch(e){toast('Isi kotak bukan backup yang valid.');return}
   if(!d||d.app!=='catatan-wulan'||!Array.isArray(d.notes)){toast('Isi kotak bukan backup Catatan Wulan.');return}
   var r=await ask('Gabungkan '+d.notes.length+' catatan dari backup? Catatan yang sudah ada tidak dihapus.',[['Batal','x'],['Pulihkan','ok']]);
   if(r!=='ok')return;
-  var add=0;d.notes.forEach(function(n){
-    if(!n||!n.id||!Array.isArray(n.blocks))return;
-    var i=S.notes.findIndex(function(x){return x.id===n.id});
-    if(i<0){S.notes.push(n);add++}else if((n.updated||0)>(S.notes[i].updated||0)){S.notes[i]=n}
-  });
-  save();toast(add+' catatan baru dipulihkan');
+  toast(mergeBackup(d)+' catatan dipulihkan');
 });
 
 /* ---------- Navigasi ---------- */
@@ -516,7 +674,7 @@ if(window.visualViewport){var vv=window.visualViewport;var fit=function(){docume
 
 load();applyTheme();save();
 if(location.hash==='#editor')location.hash='';
-route();
+route();armAuto();
 })();
 </script>
 <script>
