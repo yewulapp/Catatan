@@ -1,6 +1,6 @@
 /* Service worker Catatan Wulan: membuat aplikasi bisa dibuka tanpa internet.
    Naikkan VERSI setiap kali file aplikasi diubah supaya cache lama diganti. */
-const VERSI = 'v1';
+const VERSI = 'v2';
 const INTI = 'inti-' + VERSI;
 const LUAR = 'luar-' + VERSI;
 const FILE_INTI = [
